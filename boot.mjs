@@ -31,7 +31,7 @@ function observeMiddleware(core){
     }catch{warn('middleware_notification_failed');retry=setTimeout(watch,1000);retry.unref?.();}
   }
   watch();
-  return {...core,stop(){closed=true;clearTimeout(retry);clearTimeout(notificationRetry);watcher?.close();core.stop?.();}};
+  return {...core,stop(){closed=true;clearTimeout(retry);clearTimeout(notificationRetry);watcher?.close();return core.stop?.();}};
 }
 async function localFile(root,...parts){
   let file=root;
@@ -39,22 +39,29 @@ async function localFile(root,...parts){
   return file;
 }
 function loadRuntime(pointer,url){
-  if(loaded?.sha===pointer.sha256){
+  if(loaded && (loaded.sha===pointer.sha256 || loaded.sequence>pointer.sequence)){
     if(url)void loaded.promise.then(core=>core.setActivationUrl?.(url)).catch(()=>{});
     return loaded.promise;
   }
+  // The helper can announce an upgrade while the previous signed loader
+  // is still starting. Only one loader may publish into .runtime at a time.
+  const previous=loaded;
   const promise=(async()=>{
+    const retiring=await previous?.promise.catch(()=>null);
     const home=await localFile(path.resolve(context.input.directory),'kupadesk-runtime');
     if(pointer.format!==1||!Number.isSafeInteger(pointer.sequence)||pointer.sequence<1||
       !/^[a-f0-9]{64}$/.test(pointer.sha256)||!/^[a-f0-9]{64}$/.test(pointer.entrySha256))throw Error('private_core_invalid');
     const file=await localFile(home,'releases',pointer.sha256,'loader-runtime.mjs'),data=await fs.readFile(file,'utf8');
     if(Buffer.byteLength(data)>128*1024||createHash('sha256').update(data).digest('hex')!==pointer.entrySha256)throw Error('private_core_invalid');
     const module=await import(pathToFileURL(file).href);
-    const core=await module.start({input:{...context.input,kupadeskActivationUrl:url},options:context.options,shellDir,required,pointer});
-    return observeMiddleware(core);
+    const core=await module.start({input:{...context.input,kupadeskActivationUrl:url},options:context.options,shellDir,required,pointer,previousSequence:retiring?previous.sequence:undefined});
+    const ready=observeMiddleware(core);
+    try{await retiring?.stop?.();}catch{warn('runtime_retire_failed');}
+    return ready;
   })();
-  loaded={sha:pointer.sha256,promise};
-  void promise.catch(()=>{if(loaded?.promise===promise)loaded=null;});
+  const next={sha:pointer.sha256,sequence:pointer.sequence,promise};
+  loaded=next;
+  void promise.catch(()=>{next.failed=true;if(loaded===next)loaded=previous?.failed?null:previous;});
   return promise;
 }
 function startHelper(){
