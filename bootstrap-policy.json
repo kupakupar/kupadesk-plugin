@@ -2,7 +2,7 @@
   "format": 1,
   "version": "0.0.20",
   "sequence": 20,
-  "sha256": "6139468be732ae876976ca7c52aaf31c897019f2e3589ece9debb36b115aa887",
+  "sha256": "c80620d457eadc31695723256d8e7ab4430aab094cd5066b5dd1a4fdb80c6c23",
   "files": [
     "ui-chrome.mjs",
     "ui-pages.mjs",
